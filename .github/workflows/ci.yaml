@@ -22,7 +22,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run ESLintrun: npx eslint . || true
+      - name: Run ESLint
+        run: |
+          npx eslint . --format json -o eslint-report.json || echo "ESLint failed, but continuing the workflow"
+
+      - name: Display ESLint Report
+        run: |
+          cat eslint-report.json
+
+      - name: Upload ESLint Report
+        uses: actions/upload-artifact@v3
+        with:
+          name: eslint-report
+          path: eslint-report.json
 
       - name: Run tests
         run: npx vitest run
