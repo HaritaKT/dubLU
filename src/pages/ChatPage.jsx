@@ -2,12 +2,12 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../api/supabase';
 import { useAuth } from '../context/AuthContext';
-import { ArrowLeft, Send, Users } from 'lucide-react';
+import { ArrowLeft, Send, Users, ShieldCheck, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function ChatPage() {
   const { eventId } = useParams();
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const [event, setEvent] = useState(null);
@@ -15,7 +15,7 @@ export default function ChatPage() {
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  
+
   const messagesEndRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -25,20 +25,14 @@ export default function ChatPage() {
   useEffect(() => {
     fetchInitialData();
 
-    // Set up Realtime subscription
     const channel = supabase
       .channel(`room:${eventId}`)
-      .on('postgres_changes', 
+      .on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `event_id=eq.${eventId}` },
-        payload => {
-          // Add new message to state and try to fetch user info if needed
+        async payload => {
           const newMsg = payload.new;
-          // In a real production app we'd fetch the nested profile relation for the new message as well.
-          // For simplicity, we just add it. It won't have the profile attached immediately unless we fetch it.
-          // We can fetch the specific user profile, or attach a dummy until refresh.
-          fetchProfileForMessage(newMsg).then(msgWithProfile => {
-            setMessages(prev => [...prev, msgWithProfile]);
-          });
+          const { data: profileData } = await supabase.from('profiles').select('full_name, avatar_url').eq('id', newMsg.user_id).single();
+          setMessages(prev => [...prev, { ...newMsg, profiles: profileData }]);
         }
       )
       .subscribe();
@@ -52,14 +46,9 @@ export default function ChatPage() {
     scrollToBottom();
   }, [messages]);
 
-  const fetchProfileForMessage = async (msg) => {
-    const { data } = await supabase.from('profiles').select('full_name, avatar_url').eq('id', msg.user_id).single();
-    return { ...msg, profiles: data };
-  };
-
   const fetchInitialData = async () => {
+    if (!user) return;
     try {
-      // Check permission / participation
       const { data: myPart, error: partError } = await supabase
         .from('participation')
         .select('*')
@@ -68,16 +57,13 @@ export default function ChatPage() {
         .single();
 
       if (partError || !myPart) {
-        alert("You must join the event to access the chat.");
         navigate(`/events/${eventId}`);
         return;
       }
 
-      // Fetch event
-      const { data: eventData } = await supabase.from('events').select('title').eq('id', eventId).single();
+      const { data: eventData } = await supabase.from('events').select('title, is_official').eq('id', eventId).single();
       setEvent(eventData);
 
-      // Fetch messages
       const { data: msgData, error: msgError } = await supabase
         .from('messages')
         .select(`
@@ -86,7 +72,7 @@ export default function ChatPage() {
         `)
         .eq('event_id', eventId)
         .order('created_at', { ascending: true });
-      
+
       if (msgError) throw msgError;
       setMessages(msgData || []);
 
@@ -100,7 +86,7 @@ export default function ChatPage() {
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!newMessage.trim() || sending) return;
-    
+
     setSending(true);
     try {
       const { error } = await supabase
@@ -110,73 +96,88 @@ export default function ChatPage() {
           user_id: user.id,
           content: newMessage.trim()
         });
-      
+
       if (error) throw error;
       setNewMessage('');
     } catch (err) {
       console.error(err);
-      alert('Failed to send message');
     } finally {
       setSending(false);
     }
   };
 
-  if (loading) return <div className="p-8 text-center">Loading chat...</div>;
+  if (loading) return (
+    <div className="flex-1 flex items-center justify-center">
+      <Loader2 className="w-8 h-8 animate-spin text-primary-500" />
+    </div>
+  );
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] glass-card rounded-2xl overflow-hidden border border-gray-800">
+    <div className="flex flex-col h-[calc(100vh-10rem)] glass-card rounded-[2.5rem] overflow-hidden border border-gray-800 animate-in fade-in duration-700 shadow-2xl">
       {/* Header */}
-      <div className="flex-none p-4 border-b border-gray-800 bg-gray-900/80 backdrop-blur-md flex items-center justify-between">
-        <div className="flex items-center">
-          <Link to={`/events/${eventId}`} className="mr-3 text-gray-400 hover:text-white transition-colors">
-            <ArrowLeft className="w-5 h-5" />
+      <div className="flex-none p-5 pb-8 border-b border-gray-800 bg-gray-900/60 backdrop-blur-xl flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Link to={`/events/${eventId}`} className="p-2 rounded-xl bg-gray-800 text-gray-400 hover:text-white transition-all">
+            <ArrowLeft size={18} />
           </Link>
           <div>
-            <h2 className="font-bold text-white text-lg tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white to-gray-400">
-              {event?.title}
-            </h2>
-            <p className="text-xs text-gray-400 flex items-center mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-green-500 mr-1.5 animate-pulse"></span>
-              Live Community Chat
+            <div className="flex items-center gap-2">
+              <h2 className="font-black text-white text-xl tracking-tighter leading-none">
+                {event?.title}
+              </h2>
+              {event?.is_official && <ShieldCheck size={16} className="text-primary-500" />}
+            </div>
+            <p className="text-[10px] text-gray-500 font-black uppercase tracking-[0.2em] flex items-center mt-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-500 mr-2 animate-pulse shadow-[0_0_8px_rgba(34,197,94,0.5)]"></span>
+              Live Community
             </p>
           </div>
         </div>
       </div>
 
       {/* Chat Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6 scroll-smooth">
+      <div className="flex-1 overflow-y-auto p-6 space-y-8 hide-scrollbar">
         {messages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 space-y-3">
-            <div className="w-16 h-16 rounded-2xl bg-gray-800/50 flex items-center justify-center">
-              <Users className="w-8 h-8 text-gray-600" />
+          <div className="h-full flex flex-col items-center justify-center text-center text-gray-600 gap-4">
+            <div className="w-20 h-20 rounded-[2rem] bg-gray-900 border border-gray-800 flex items-center justify-center">
+              <Users className="w-8 h-8 text-gray-700" />
             </div>
-            <p className="max-w-xs">You are early! Be the first to send a message to the community.</p>
+            <div className="space-y-1">
+              <p className="text-sm font-black text-white uppercase tracking-widest">Quiet in here...</p>
+              <p className="text-xs font-medium max-w-[200px]">Be the first to spark a conversation with the attendees.</p>
+            </div>
           </div>
         ) : (
           messages.map((msg, idx) => {
             const isMe = msg.user_id === user.id;
-            const showName = !isMe && (idx === 0 || messages[idx - 1].user_id !== msg.user_id);
-            
+            const showMetadata = idx === 0 || messages[idx - 1].user_id !== msg.user_id;
+
             return (
-              <div key={msg.id || idx} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                {showName && (
-                  <span className="text-xs font-medium text-gray-400 mb-1 ml-1">
-                    {msg.profiles?.full_name || 'Anonymous User'}
-                  </span>
-                )}
-                <div 
-                  className={`max-w-[75%] md:max-w-md px-4 py-2.5 rounded-2xl relative group ${
-                    isMe 
-                      ? 'bg-primary-600 text-white rounded-tr-sm shadow-md shadow-primary-900/20' 
-                      : 'bg-gray-800 border border-gray-700 text-gray-100 rounded-tl-sm'
-                  }`}
-                >
-                  <p className="text-[15px] leading-relaxed break-words">{msg.content}</p>
-                  
-                  {/* Timestamp tooltip on hover or at bottom */}
-                  <div className={`mt-1 text-[10px] opacity-60 flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                    {format(new Date(msg.created_at || new Date()), 'h:mm a')}
+              <div key={msg.id || idx} className={`flex gap-3 ${isMe ? 'flex-row-reverse' : 'flex-row'} mb-1`}>
+                {!isMe && showMetadata && (
+                  <div className="w-8 h-8 rounded-xl bg-gray-800 overflow-hidden flex-shrink-0 mt-1">
+                    <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${msg.user_id}`} alt="p" />
                   </div>
+                )}
+                {!isMe && !showMetadata && <div className="w-8 h-8 flex-shrink-0" />}
+
+                <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[80%]`}>
+                  {showMetadata && (
+                    <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 px-1">
+                      {isMe ? 'You' : (msg.profiles?.full_name || 'Resident')}
+                    </span>
+                  )}
+                  <div
+                    className={`px-4 py-3 rounded-[1.5rem] shadow-xl ${isMe
+                        ? 'bg-primary-500 text-white rounded-tr-none'
+                        : 'bg-gray-800 border border-gray-700 text-gray-100 rounded-tl-none'
+                      }`}
+                  >
+                    <p className="text-sm font-medium leading-relaxed">{msg.content}</p>
+                  </div>
+                  <span className="text-[9px] font-bold text-gray-600 mt-1 px-1">
+                    {format(new Date(msg.created_at || new Date()), 'h:mm a')}
+                  </span>
                 </div>
               </div>
             );
@@ -186,12 +187,12 @@ export default function ChatPage() {
       </div>
 
       {/* Input Area */}
-      <div className="flex-none p-4 bg-gray-900/90 border-t border-gray-800">
-        <form onSubmit={handleSendMessage} className="flex gap-2">
+      <div className="flex-none p-5 bg-gray-900/40 backdrop-blur-3xl border-t border-gray-800/50">
+        <form onSubmit={handleSendMessage} className="flex gap-3">
           <input
             type="text"
-            className="flex-1 bg-gray-800 border border-gray-700 text-white rounded-xl px-4 py-3 outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 transition-all placeholder-gray-500"
-            placeholder="Type a message..."
+            className="flex-1 bg-gray-800 border border-gray-700 text-white rounded-2xl px-5 py-4 outline-none focus:border-primary-500 transition-all placeholder-gray-500 font-medium text-sm shadow-inner"
+            placeholder="Share something with the group..."
             value={newMessage}
             onChange={(e) => setNewMessage(e.target.value)}
             disabled={sending}
@@ -199,9 +200,9 @@ export default function ChatPage() {
           <button
             type="submit"
             disabled={!newMessage.trim() || sending}
-            className="bg-primary-600 hover:bg-primary-500 disabled:opacity-50 disabled:bg-gray-700 text-white rounded-xl px-4 py-3 font-medium transition-all flex items-center justify-center active:scale-95 shadow-lg shadow-primary-600/20"
+            className="bg-primary-500 hover:bg-primary-400 disabled:opacity-30 text-white rounded-2xl px-5 transition-all flex items-center justify-center active:scale-90 shadow-xl shadow-primary-500/20"
           >
-            <Send className="w-5 h-5 -ml-0.5" />
+            <Send size={20} strokeWidth={3} className="-mr-1 rotate-[-10deg]" />
           </button>
         </form>
       </div>
