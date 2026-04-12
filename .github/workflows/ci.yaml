@@ -31,7 +31,7 @@ jobs:
           cat eslint-report.json
 
       - name: Upload ESLint Report
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@v3.1.0
         with:
           name: eslint-report
           path: eslint-report.json
