@@ -15,15 +15,15 @@ export default function LandingPage() {
     <div className="flex flex-col items-center justify-center min-h-[calc(100vh-4rem)] text-center relative pointer-events-auto">
       {/* Background decoration */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-primary-600/10 rounded-full blur-[120px] pointer-events-none -z-10"></div>
-      
+
       <div className="max-w-3xl px-4 space-y-8">
         <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight">
           Your Campus.<br />
           <span className="text-gradient">Real-Time Connection.</span>
         </h1>
-        
+
         <p className="text-lg md:text-xl text-gray-400 max-w-2xl mx-auto leading-relaxed">
-          Discover events, join temporary commmunities, and chat instantly with people around you. dubLU is the operating system for student life.
+          Discover events, join temporary communities, and chat instantly with people around you. dubLU is the operating system for student life.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-8">

@@ -11,6 +11,7 @@ create table public.profiles (
   email text unique not null,
   full_name text,
   avatar_url text,
+  approval_status text default 'approved', -- 'pending', 'approved', 'rejected'
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
@@ -23,6 +24,10 @@ create table public.events (
   category text,
   event_date timestamp with time zone not null,
   location text,
+  max_capacity integer,
+  poster_url text,
+  tags text[],
+  is_official boolean default false,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
@@ -48,11 +53,20 @@ create table public.messages (
 create table public.notifications (
   id uuid default uuid_generate_v4() primary key,
   user_id uuid references public.profiles(id) on delete cascade not null,
-  type text not null, -- 'JOIN', 'MESSAGE', etc.
+  type text not null, -- 'JOIN', 'MESSAGE', 'APPROVAL', etc.
   message text not null,
   related_entity_id uuid, -- event_id or message_id
   is_read boolean default false,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+-- Bookmarks Table
+create table public.bookmarks (
+  id uuid default uuid_generate_v4() primary key,
+  user_id uuid references public.profiles(id) on delete cascade not null,
+  event_id uuid references public.events(id) on delete cascade not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(user_id, event_id)
 );
 
 -- 3. INDEXES
@@ -60,6 +74,7 @@ create index idx_events_date on public.events(event_date);
 create index idx_messages_event on public.messages(event_id);
 create index idx_participation_user on public.participation(user_id);
 create index idx_notifications_user on public.notifications(user_id);
+create index idx_bookmarks_user on public.bookmarks(user_id);
 
 -- 4. TRIGGERS & FUNCTIONS
 
@@ -67,8 +82,16 @@ create index idx_notifications_user on public.notifications(user_id);
 create or replace function public.handle_new_user() 
 returns trigger as $$
 begin
-  insert into public.profiles (id, email, full_name)
-  values (new.id, new.email, new.raw_user_meta_data->>'full_name');
+  insert into public.profiles (id, email, full_name, approval_status)
+  values (
+    new.id, 
+    new.email, 
+    new.raw_user_meta_data->>'full_name',
+    case 
+      when new.raw_user_meta_data->>'host_type' = 'official' then 'pending'
+      else 'approved'
+    end
+  );
   return new;
 end;
 $$ language plpgsql security definer;
@@ -121,6 +144,7 @@ alter table public.events enable row level security;
 alter table public.participation enable row level security;
 alter table public.messages enable row level security;
 alter table public.notifications enable row level security;
+alter table public.bookmarks enable row level security;
 
 -- Profiles: Public read, owner update
 create policy "Public profiles are viewable by everyone." on public.profiles for select using (true);
@@ -146,6 +170,11 @@ with check (exists (select 1 from public.participation where event_id = messages
 -- Notifications: Users can only see and update their own notifications
 create policy "Users can see own notifications." on public.notifications for select using (auth.uid() = user_id);
 create policy "Users can update own notifications." on public.notifications for update using (auth.uid() = user_id);
+
+-- Bookmarks: Users can only see and manage their own bookmarks
+create policy "Users can see own bookmarks." on public.bookmarks for select using (auth.uid() = user_id);
+create policy "Users can create own bookmarks." on public.bookmarks for insert with check (auth.uid() = user_id);
+create policy "Users can delete own bookmarks." on public.bookmarks for delete using (auth.uid() = user_id);
 
 -- Enable Realtime
 alter publication supabase_realtime add table public.messages;

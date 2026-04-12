@@ -4,10 +4,18 @@ import { supabase } from '../api/supabase';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/Button';
 import { Input, Textarea } from '../components/ui/Input';
+import {
+  Plus,
+  X,
+  ChevronLeft
+} from 'lucide-react';
+
+const SUGGESTED_TAGS = ['Tech', 'Cultural', 'Sports', 'Workshop', 'Casual', 'Academic', 'Free Food', 'Networking'];
 
 export default function CreateEventPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -17,12 +25,29 @@ export default function CreateEventPage() {
     category: 'Social',
     date: '',
     time: '',
-    location: ''
+    location: '',
+    max_capacity: '',
+    poster_url: ''
   });
+
+  const [tags, setTags] = useState([]);
+  const [tagInput, setTagInput] = useState('');
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const addTag = (tag) => {
+    const cleanTag = tag.trim();
+    if (cleanTag && !tags.includes(cleanTag)) {
+      setTags([...tags, cleanTag]);
+    }
+    setTagInput('');
+  };
+
+  const removeTag = (tagToRemove) => {
+    setTags(tags.filter(t => t !== tagToRemove));
   };
 
   const handleSubmit = async (e) => {
@@ -30,55 +55,96 @@ export default function CreateEventPage() {
     setLoading(true);
     setError(null);
 
+    // Validate date + time up front
+    if (!formData.date || !formData.time) {
+      setError('Please select both a date and time for the event.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setLoading(false);
+      return;
+    }
+
     try {
-      const eventDateStr = `${formData.date}T${formData.time}:00`;
+      const eventDateStr = `${formData.date}T${formData.time}`;
       const eventDate = new Date(eventDateStr);
 
-      const { data, error: insertError } = await supabase
+      if (isNaN(eventDate.getTime())) {
+        throw new Error('Invalid date or time. Please check your inputs.');
+      }
+
+      const insertData = {
+        title: formData.title,
+        description: formData.description,
+        category: formData.category,
+        event_date: eventDate.toISOString(),
+        location: formData.location,
+        poster_url: formData.poster_url || null,
+        tags: tags,
+        creator_id: user.id
+      };
+
+      if (formData.max_capacity) {
+        insertData.max_capacity = parseInt(formData.max_capacity, 10);
+      }
+
+      // Add a 15-second hard timeout to prevent indefinite loading loops
+      const submitPromise = supabase
         .from('events')
-        .insert({
-          title: formData.title,
-          description: formData.description,
-          category: formData.category,
-          event_date: eventDate.toISOString(),
-          location: formData.location,
-          creator_id: user.id
-        })
+        .insert(insertData)
         .select()
         .single();
 
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Request timed out. Please check your connection or database status.')), 15000)
+      );
+
+      const { data, error: insertError } = await Promise.race([submitPromise, timeoutPromise]);
+
       if (insertError) throw insertError;
-      
-      // Auto-join is handled by database trigger
+
+      if (!data?.id) {
+        throw new Error('Event saved but could not be retrieved — check Supabase RLS policies.');
+      }
+
       navigate(`/events/${data.id}`);
     } catch (err) {
-      console.error(err);
-      setError(err.message || 'Failed to create event. Please try again.');
+      console.error('Event Creation Error:', err);
+      const errorMsg = err.message || 'Failed to create event.';
+      setError(errorMsg);
+      // Ensure the error is visible to the user
+      alert(`Error creating event: ${errorMsg}`);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
+      // Guaranteed to disable the loading spinner
       setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-2xl mx-auto w-full animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="glass-card p-6 md:p-8 rounded-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-primary-600/10 rounded-full blur-3xl pointer-events-none"></div>
+    <div className="max-w-3xl mx-auto w-full pb-20">
+      <button
+        onClick={() => navigate(-1)}
+        className="mb-6 flex items-center gap-2 text-gray-400 hover:text-white"
+      >
+        <ChevronLeft size={16} /> Back
+      </button>
 
-        <h1 className="text-2xl md:text-3xl font-bold mb-2">Create New Event</h1>
-        <p className="text-gray-400 mb-8">Bring people together by hosting an event on campus.</p>
+      <div className="glass-card p-8 rounded-3xl">
+        <h1 className="text-3xl font-bold text-white mb-2">
+          Create <span className="text-primary-400">Event</span>
+        </h1>
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/50 p-4 rounded-xl text-red-400 mb-6">
+          <div className="bg-red-500/10 border border-red-500 p-4 rounded-xl text-red-400 mb-6">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6 relative z-10">
+        <form onSubmit={handleSubmit} className="space-y-6">
+
           <Input
             label="Event Title"
             name="title"
             required
-            placeholder="E.g., Friday Campus Hackathon"
             value={formData.title}
             onChange={handleChange}
           />
@@ -87,12 +153,18 @@ export default function CreateEventPage() {
             label="Description"
             name="description"
             required
-            placeholder="What's this event about? Who should join?"
             value={formData.description}
             onChange={handleChange}
           />
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <Input
+            label="Poster URL"
+            name="poster_url"
+            value={formData.poster_url}
+            onChange={handleChange}
+          />
+
+          <div className="grid grid-cols-2 gap-4">
             <Input
               label="Date"
               name="date"
@@ -111,46 +183,62 @@ export default function CreateEventPage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Input
-              label="Location"
-              name="location"
-              required
-              placeholder="e.g., Student Union, Room 204"
-              value={formData.location}
-              onChange={handleChange}
-            />
-            
-            <div className="flex flex-col space-y-1.5 w-full">
-              <label className="text-sm font-medium text-gray-300">Category</label>
-              <select
-                name="category"
-                className="bg-gray-900 border border-gray-700 text-white rounded-lg px-4 py-2.5 outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 transition-colors"
-                value={formData.category}
-                onChange={handleChange}
-              >
-                <option value="Social">Social</option>
-                <option value="Academic">Academic</option>
-                <option value="Sports">Sports</option>
-                <option value="Workshop">Workshop</option>
-                <option value="Other">Other</option>
-              </select>
+          <Input
+            label="Location"
+            name="location"
+            required
+            value={formData.location}
+            onChange={handleChange}
+          />
+
+          <Input
+            label="Max Capacity"
+            name="max_capacity"
+            type="number"
+            value={formData.max_capacity}
+            onChange={handleChange}
+          />
+
+          <select
+            name="category"
+            className="w-full bg-gray-900 border border-gray-700 rounded-xl px-4 py-3"
+            value={formData.category}
+            onChange={handleChange}
+          >
+            <option value="Social">Social</option>
+            <option value="Academic">Academic</option>
+            <option value="Sports">Sports</option>
+            <option value="Workshop">Workshop</option>
+            <option value="Tech">Tech</option>
+          </select>
+
+          {/* TAGS */}
+          <div>
+            <div className="flex gap-2 mb-2">
+              <input
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                className="flex-1 bg-gray-900 border border-gray-700 px-3 py-2 rounded"
+                placeholder="Add tag"
+              />
+              <button type="button" onClick={() => addTag(tagInput)}>
+                <Plus />
+              </button>
+            </div>
+
+            <div className="flex gap-2 flex-wrap">
+              {tags.map(tag => (
+                <span key={tag} className="bg-gray-800 px-2 py-1 rounded flex items-center gap-1">
+                  {tag}
+                  <X size={12} onClick={() => removeTag(tag)} />
+                </span>
+              ))}
             </div>
           </div>
 
-          <div className="pt-4 border-t border-gray-800 flex justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              className="mr-4"
-              onClick={() => navigate('/discover')}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={loading}>
-              Create & Join Event
-            </Button>
-          </div>
+          <Button type="submit" isLoading={loading}>
+            Create Event
+          </Button>
         </form>
       </div>
     </div>

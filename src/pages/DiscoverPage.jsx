@@ -18,8 +18,8 @@ export default function DiscoverPage() {
         .from('events')
         .select('*')
         .order('event_date', { ascending: true }); // Future events first if we filtered, but we'll get all for now
-        // .gte('event_date', new Date().toISOString()) // Add this to only show upcoming
-      
+      // .gte('event_date', new Date().toISOString()) // Add this to only show upcoming
+
       if (error) throw error;
       setEvents(data);
     } catch (err) {

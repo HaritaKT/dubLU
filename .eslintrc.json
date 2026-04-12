@@ -15,15 +15,17 @@
     "eslint:recommended",
     "plugin:react/recommended"
   ],
-  "plugins": ["react"],
+  "plugins": [
+    "react"
+  ],
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/prop-types": "off",
+    "no-console": "warn"
+  },
   "settings": {
     "react": {
       "version": "detect"
     }
-  },
-  "ignorePatterns": [
-    "dist",
-    "node_modules",
-    "*.config.js"
-  ]
+  }
 }
