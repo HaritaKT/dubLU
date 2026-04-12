@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: dublu-container
-          image: haritakt/dublu-app:v2.0
+          image: haritakt/dublu-app:latest
           ports:
             - containerPort: 80
 
