@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: dublu-deployment
+  name: dublu-app-deployment
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: dublu
+      app: dublu-app
   template:
     metadata:
       labels:
-        app: dublu
+        app: dublu-app
     spec:
       containers:
         - name: dublu-container
-          image: haritakt/dublu-app:1.0
+          image: haritakt/dublu-app:v2.0
           ports:
             - containerPort: 80
 
