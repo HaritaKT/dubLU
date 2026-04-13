@@ -15,6 +15,7 @@ spec:
       containers:
         - name: dublu-container
           image: haritakt/dublu-app:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 80
 
