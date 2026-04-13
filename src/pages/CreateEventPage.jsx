@@ -82,22 +82,25 @@ export default function CreateEventPage() {
         creator_id: user.id
       };
 
+      console.log(insertData);
+
       if (formData.max_capacity) {
         insertData.max_capacity = parseInt(formData.max_capacity, 10);
       }
 
-      // Add a 15-second hard timeout to prevent indefinite loading loops
+      // Using AbortController for proper request timeout without leaking promises
+      const abortController = new AbortController();
+      const timeoutId = setTimeout(() => abortController.abort(new Error('Request timed out. Please check your connection or database status.')), 15000);
+
       const submitPromise = supabase
         .from('events')
         .insert(insertData)
         .select()
-        .single();
+        .single()
+        .abortSignal(abortController.signal);
 
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Request timed out. Please check your connection or database status.')), 15000)
-      );
-
-      const { data, error: insertError } = await Promise.race([submitPromise, timeoutPromise]);
+      const { data, error: insertError } = await submitPromise;
+      clearTimeout(timeoutId);
 
       if (insertError) throw insertError;
 
